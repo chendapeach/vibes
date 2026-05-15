@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>your space</title>
+<style>
+  /* Serif stack — Iowan Old Style on Apple, Constantia on Windows, Georgia everywhere else */
+  @font-face { font-family:'ui-serif-stack'; src:local('Iowan Old Style'),local('Constantia'),local('Georgia'); }
+</style>
+<style>
+*, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+:root {
+  --bar-bg: rgba(6,8,20,0.78);
+  --bar-border: rgba(255,255,255,0.07);
+  --text-bright: rgba(228,222,200,0.9);
+  --text-dim: rgba(228,222,200,0.38);
+  --text-hint: rgba(228,222,200,0.17);
+  --accent: rgba(140,170,255,0.88);
+  --accent-dim: rgba(140,170,255,0.16);
+  --accent-border: rgba(140,170,255,0.3);
+  --green: rgba(140,220,170,0.85);
+  --green-dim: rgba(100,200,140,0.12);
+  --green-border: rgba(100,200,140,0.3);
+}
+html, body { width:100%; height:100%; overflow:hidden; background:#080a18; font-family:'ui-monospace','Cascadia Code','SF Mono','Fira Code','Consolas',monospace; color:var(--text-bright); cursor:default; user-select:none; }
+canvas#scene { position:fixed; inset:0; width:100%; height:100%; display:block; }
+
+/* toggle */
+#bar-toggle {
+  position:fixed; bottom:52px; right:16px; width:28px; height:28px; border-radius:50%;
+  background:rgba(6,8,20,0.65); border:0.5px solid rgba(255,255,255,0.12);
+  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  display:flex; align-items:center; justify-content:center;
+  cursor:pointer; z-index:200; transition:all 0.2s;
+  color:rgba(228,222,200,0.35); font-size:11px; line-height:1;
+}
+#bar-toggle:hover { border-color:rgba(255,255,255,0.25); color:rgba(228,222,200,0.7); }
+#bar-toggle.bar-hidden { bottom:14px; }
+
+/* BAR */
+#bar {
+  position:fixed; bottom:0; left:0; right:0; height:44px;
+  background:var(--bar-bg); border-top:0.5px solid var(--bar-border);
+  backdrop-filter:blur(22px); -webkit-backdrop-filter:blur(22px);
+  display:flex; align-items:center;
+  transition:transform 0.5s cubic-bezier(0.4,0,0.2,1); z-index:100;
+}
+#bar.hidden { transform:translateY(44px); }
+.bsep { width:0.5px; height:100%; background:var(--bar-border); flex-shrink:0; }
+
+/* music zone */
+#music-zone { display:flex; align-items:center; gap:7px; padding:0 14px; height:100%; flex-shrink:0; }
+.pbtn {
+  width:20px; height:20px; border-radius:50%;
+  border:0.5px solid rgba(255,255,255,0.12); background:none;
+  cursor:pointer; display:flex; align-items:center; justify-content:center;
+  color:var(--text-dim); font-size:7px; transition:all 0.2s; flex-shrink:0;
+}
+.pbtn:hover { border-color:rgba(255,255,255,0.28); color:var(--text-bright); }
+.pbtn.play { background:var(--accent-dim); border-color:var(--accent-border); color:var(--accent); font-size:8px; width:22px; height:22px; }
+.pbtn.play:hover { background:rgba(140,170,255,0.26); }
+#waveform { display:flex; align-items:center; gap:2px; height:18px; flex-shrink:0; }
+.wb { width:2px; border-radius:1px; background:rgba(140,170,255,0.38); animation:wbanim 1.35s ease-in-out infinite; }
+.wb:nth-child(1){animation-delay:0s;height:4px}.wb:nth-child(2){animation-delay:0.11s;height:9px}
+.wb:nth-child(3){animation-delay:0.22s;height:5px}.wb:nth-child(4){animation-delay:0.33s;height:13px}
+.wb:nth-child(5){animation-delay:0.22s;height:7px}.wb:nth-child(6){animation-delay:0.11s;height:10px}
+.wb:nth-child(7){animation-delay:0s;height:4px}
+@keyframes wbanim { 0%,100%{transform:scaleY(0.3);opacity:0.3} 50%{transform:scaleY(1);opacity:1} }
+#waveform.paused .wb { animation-play-state:paused; }
+#station-name { font-size:10px; color:var(--text-dim); max-width:100px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; transition:color 0.2s; }
+#station-name:hover { color:var(--text-bright); }
+
+/* volume */
+#vol-wrap { position:relative; display:flex; align-items:center; flex-shrink:0; }
+#vol-btn {
+  width:20px; height:20px; border-radius:50%;
+  border:0.5px solid rgba(255,255,255,0.12); background:none;
+  cursor:pointer; display:flex; align-items:center; justify-content:center;
+  color:var(--text-dim); font-size:9px; transition:all 0.2s; flex-shrink:0;
+}
+#vol-btn:hover { border-color:rgba(255,255,255,0.28); color:var(--text-bright); }
+#vol-popup {
+  position:absolute; bottom:36px; left:50%; transform:translateX(-50%);
+  background:rgba(6,8,20,0.95); border:0.5px solid rgba(255,255,255,0.1);
+  border-radius:8px; padding:10px 8px;
+  backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+  display:none; flex-direction:column; align-items:center; gap:6px;
+  z-index:300; width:32px;
+}
+#vol-popup.open { display:flex; }
+#vol-label { font-size:8px; color:var(--text-hint); letter-spacing:0.06em; }
+input[type=range]#vol-slider {
+  -webkit-appearance:none; appearance:none;
+  writing-mode:vertical-lr; direction:rtl;
+  width:4px; height:80px; background:rgba(255,255,255,0.1);
+  border-radius:2px; outline:none; cursor:pointer;
+}
+input[type=range]#vol-slider::-webkit-slider-thumb {
+  -webkit-appearance:none; width:12px; height:12px;
+  border-radius:50%; background:var(--accent); cursor:pointer;
+  border:none; margin-left:-4px;
+}
+input[type=range]#vol-slider::-moz-range-thumb {
+  width:12px; height:12px; border-radius:50%;
+  background:var(--accent); cursor:pointer; border:none;
+}
+
+/* nature zone */
+#nature-zone { display:flex; align-items:center; gap:5px; padding:0 12px; height:100%; flex-shrink:0; }
+.nbtn {
+  border-radius:20px; padding:2px 9px; font-size:9px; font-family:'ui-monospace','Cascadia Code','SF Mono','Fira Code','Consolas',monospace;
+  letter-spacing:0.04em; cursor:pointer; border:0.5px solid rgba(255,255,255,0.09);
+  background:rgba(255,255,255,0.025); color:var(--text-hint); transition:all 0.2s; white-space:nowrap;
+  position:relative;
+}
+.nbtn:hover { color:var(--text-dim); border-color:rgba(255,255,255,0.18); }
+.nbtn.active { background:var(--green-dim); border-color:var(--green-border); color:var(--green); }
+.nbtn.loading { opacity:0.5; cursor:wait; }
+
+/* quote zone */
+#quote-zone { display:flex; align-items:center; gap:10px; padding:0 16px; flex:1; overflow:hidden; height:100%; }
+#quote-text {
+  flex:1; font-family:'Iowan Old Style','Constantia','Georgia',serif; font-weight:300; font-style:italic;
+  font-size:14px; color:rgba(228,222,200,0.48); white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; transition:opacity 0.6s;
+}
+#quote-text.fade { opacity:0; }
+#quote-attr { font-size:9px; color:var(--text-hint); white-space:nowrap; flex-shrink:0; transition:opacity 0.6s; letter-spacing:0.04em; }
+#quote-attr.fade { opacity:0; }
+#quote-next {
+  width:22px; height:22px; border-radius:50%; border:0.5px solid rgba(255,255,255,0.1);
+  background:none; cursor:pointer; display:flex; align-items:center; justify-content:center;
+  color:var(--text-hint); font-size:14px; transition:all 0.2s; flex-shrink:0; line-height:1;
+}
+#quote-next:hover { border-color:rgba(255,255,255,0.24); color:var(--text-dim); }
+
+/* station picker */
+#station-picker {
+  position:fixed; bottom:52px; left:14px; width:224px;
+  background:rgba(6,8,20,0.96); border:0.5px solid rgba(255,255,255,0.1);
+  border-radius:10px; padding:12px 14px;
+  backdrop-filter:blur(22px); -webkit-backdrop-filter:blur(22px);
+  z-index:200; display:none; animation:panelIn 0.18s ease;
+}
+#station-picker.open { display:block; }
+@keyframes panelIn { from{opacity:0;transform:translateY(5px)} to{opacity:1;transform:translateY(0)} }
+#station-picker h3 { font-size:9px; letter-spacing:0.12em; text-transform:uppercase; color:var(--text-hint); margin-bottom:10px; font-weight:400; }
+.srow { display:flex; align-items:center; justify-content:space-between; padding:7px 8px; border-radius:6px; cursor:pointer; transition:background 0.15s; margin-bottom:2px; }
+.srow:hover { background:rgba(255,255,255,0.04); }
+.srow.active { background:var(--accent-dim); }
+.srow-name { font-size:10px; color:var(--text-dim); }
+.srow.active .srow-name { color:var(--accent); }
+.srow-desc { font-size:9px; color:var(--text-hint); }
+</style>
+</head>
+<body>
+
+<canvas id="scene"></canvas>
+<button id="bar-toggle" onclick="toggleBar()" title="toggle bar">≡</button>
+
+<div id="bar">
+
+  <div id="music-zone">
+    <button class="pbtn" onclick="prevStation()">◀</button>
+    <button class="pbtn play" id="play-btn" onclick="togglePlay()">▶</button>
+    <button class="pbtn" onclick="nextStation()">▶▶</button>
+    <div id="waveform" class="paused"><div class="wb"></div><div class="wb"></div><div class="wb"></div><div class="wb"></div><div class="wb"></div><div class="wb"></div><div class="wb"></div></div>
+    <div id="station-name" onclick="toggleStationPicker()">groove salad</div>
+  </div>
+
+  <div class="bsep"></div>
+
+  <!-- volume -->
+  <div id="vol-wrap" style="padding:0 10px;">
+    <button id="vol-btn" onclick="toggleVol()" title="volume">♪</button>
+    <div id="vol-popup">
+      <div id="vol-label">100</div>
+      <input type="range" id="vol-slider" min="0" max="100" value="100" oninput="setVolume(this.value)"/>
+    </div>
+  </div>
+
+  <div class="bsep"></div>
+
+  <div id="nature-zone">
+    <button class="nbtn" id="btn-rain"   onclick="toggleNature('rain')">rain</button>
+    <button class="nbtn" id="btn-forest" onclick="toggleNature('forest')">forest</button>
+    <button class="nbtn" id="btn-fire"   onclick="toggleNature('fire')">fire</button>
+    <button class="nbtn" id="btn-ocean"  onclick="toggleNature('ocean')">ocean</button>
+  </div>
+
+  <div class="bsep"></div>
+
+  <div id="quote-zone">
+    <div id="quote-text"></div>
+    <div id="quote-attr"></div>
+    <button id="quote-next" onclick="nextQuote()">›</button>
+  </div>
+
+</div>
+
+<div id="station-picker">
+  <h3>somafm · ad-free radio</h3>
+</div>
+
+<audio id="audio-player" crossorigin="anonymous"></audio>
+
+<script>
+// ── CANVAS SCENE ──────────────────────────────────────────────────────
+
+const C = document.getElementById('scene');
+const cx = C.getContext('2d');
+let W, H, stars = [], mouseX = 0.5, frame = 0;
+
+function resize() {
+  W = C.width = window.innerWidth;
+  H = C.height = window.innerHeight;
+  buildStars();
+}
+
+function buildStars() {
+  stars = [];
+  const n = Math.floor(W * H / 3000);
+  for (let i = 0; i < n; i++) {
+    stars.push({
+      x: Math.random() * W,
+      y: Math.random() * H * 0.63,
+      r: Math.random() * 1.25 + 0.15,
+      base: 0.15 + Math.random() * 0.72,
+      sp: 0.0012 + Math.random() * 0.004,
+      ph: Math.random() * Math.PI * 2,
+      bright: Math.random() > 0.92
+    });
+  }
+}
+
+const FFS = [];
+function buildFireflies() {
+  for (let i = 0; i < 14; i++) {
+    FFS.push({
+      x: W * (0.03 + Math.random() * 0.38),
+      y: H * (0.44 + Math.random() * 0.22),
+      vx: (Math.random() - 0.5) * 0.28,
+      vy: (Math.random() - 0.5) * 0.18,
+      phase: Math.random() * Math.PI * 2,
+      bsp: 0.012 + Math.random() * 0.022,
+      size: 1.4 + Math.random() * 1.3
+    });
+  }
+}
+
+window.addEventListener('resize', resize);
+window.addEventListener('mousemove', e => { mouseX = e.clientX / window.innerWidth; });
+
+function draw() {
+  frame++;
+  const t = frame * 0.012;
+  cx.clearRect(0, 0, W, H);
+
+  // sky
+  const skyG = cx.createLinearGradient(0, 0, 0, H * 0.7);
+  skyG.addColorStop(0, '#080b1e'); skyG.addColorStop(0.45, '#0b0e26'); skyG.addColorStop(1, '#0f132e');
+  cx.fillStyle = skyG; cx.fillRect(0, 0, W, H * 0.7);
+
+  // moon position
+  const moonX = W * 0.81, moonBaseY = H * 0.11;
+  const moonFloat = Math.sin(t * 0.17) * 7;
+  const moonY = moonBaseY + moonFloat;
+
+  // moon ambient glow
+  const aG = cx.createRadialGradient(moonX, moonY, 0, moonX, moonY, W * 0.42);
+  aG.addColorStop(0, 'rgba(28,36,85,0.2)'); aG.addColorStop(0.35, 'rgba(18,24,60,0.1)'); aG.addColorStop(1, 'rgba(0,0,0,0)');
+  cx.fillStyle = aG; cx.fillRect(0, 0, W, H * 0.7);
+
+  // stars
+  for (const s of stars) {
+    const o = s.base * (0.38 + 0.62 * Math.sin(t * s.sp * 80 + s.ph));
+    if (s.bright) {
+      cx.beginPath(); cx.arc(s.x, s.y, s.r * 1.1, 0, Math.PI * 2);
+      cx.fillStyle = `rgba(235,228,210,${o * 0.92})`; cx.fill();
+      cx.beginPath();
+      cx.moveTo(s.x - s.r * 3.5, s.y); cx.lineTo(s.x + s.r * 3.5, s.y);
+      cx.moveTo(s.x, s.y - s.r * 3.5); cx.lineTo(s.x, s.y + s.r * 3.5);
+      cx.strokeStyle = `rgba(235,228,210,${o * 0.13})`; cx.lineWidth = 0.5; cx.stroke();
+    } else {
+      cx.beginPath(); cx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      cx.fillStyle = `rgba(218,212,195,${o})`; cx.fill();
+    }
+  }
+
+  // moon halo ring
+  const hG = cx.createRadialGradient(moonX, moonY, 28, moonX, moonY, 120);
+  hG.addColorStop(0, 'rgba(214,204,162,0.08)'); hG.addColorStop(0.55, 'rgba(200,190,148,0.025)'); hG.addColorStop(1, 'rgba(0,0,0,0)');
+  cx.fillStyle = hG; cx.beginPath(); cx.arc(moonX, moonY, 120, 0, Math.PI * 2); cx.fill();
+
+  // moon body
+  const mG = cx.createRadialGradient(moonX - 10, moonY - 9, 2, moonX, moonY, 33);
+  mG.addColorStop(0, '#f6f1dc'); mG.addColorStop(0.42, '#eae1c0'); mG.addColorStop(0.82, '#d0c8a4'); mG.addColorStop(1, '#b8b08e');
+  cx.beginPath(); cx.arc(moonX, moonY, 33, 0, Math.PI * 2); cx.fillStyle = mG; cx.fill();
+  // craters
+  [[8,5,5,0.1],[-11,-7,3,0.08],[15,-9,2,0.07],[-4,12,4,0.06]].forEach(([ox,oy,r,a]) => {
+    cx.beginPath(); cx.arc(moonX+ox, moonY+oy, r, 0, Math.PI*2);
+    cx.fillStyle = `rgba(155,148,118,${a})`; cx.fill();
+  });
+
+  // drifting cloud wisps
+  for (let c = 0; c < 3; c++) {
+    const speed = 3.5 + c * 1.2;
+    const cx2 = ((t * speed + c * 220) % (W + 240)) - 120;
+    const cy2 = moonY + 22 + c * 18;
+    drawCloud(cx2, cy2, 90 + c * 25, 0.035 + 0.015 * Math.sin(t * 0.25 + c));
+  }
+
+  // mountain layers with parallax
+  const p1 = (mouseX - 0.5) * 14;
+  const p2 = (mouseX - 0.5) * 26;
+  const p3 = (mouseX - 0.5) * 40;
+  drawMtns(p1, H * 0.36, H * 0.64, '#181c3c', '#0e1128', 8, 46);
+  drawMtns(p2, H * 0.47, H * 0.53, '#12152e', '#090c1e', 10, 38);
+  drawMtns(p3, H * 0.55, H * 0.45, '#0d1026', '#070919', 12, 30);
+
+  // water
+  const waterY = H * 0.675;
+  const wG = cx.createLinearGradient(0, waterY, 0, H);
+  wG.addColorStop(0, '#0d1132'); wG.addColorStop(0.28, '#090c22'); wG.addColorStop(1, '#050710');
+  cx.fillStyle = wG; cx.fillRect(0, waterY, W, H - waterY);
+
+  // moon reflection
+  const rG = cx.createLinearGradient(moonX, waterY, moonX, H * 0.9);
+  rG.addColorStop(0, 'rgba(212,202,160,0.24)'); rG.addColorStop(0.5, 'rgba(212,202,160,0.08)'); rG.addColorStop(1, 'rgba(212,202,160,0)');
+  const rw = 9 + 3.5 * Math.sin(t * 0.38);
+  cx.save(); cx.beginPath();
+  cx.ellipse(moonX, waterY + (H - waterY) * 0.38, rw, (H - waterY) * 0.56, 0, 0, Math.PI * 2);
+  cx.fillStyle = rG; cx.fill(); cx.restore();
+
+  // ripples
+  for (let r = 0; r < 6; r++) {
+    const ry = waterY + 16 + r * 20;
+    const rAlpha = (0.028 + 0.016 * Math.sin(t * 0.45 + r)) * (1 - r * 0.12);
+    const rw2 = W * (0.12 + 0.04 * r) * (0.82 + 0.18 * Math.sin(t * 0.28 + r));
+    cx.beginPath();
+    cx.moveTo(W / 2 - rw2, ry + Math.sin(t * 0.75 + r) * 1.8);
+    cx.lineTo(W / 2 + rw2, ry + Math.sin(t * 0.75 + r + 1.2) * 1.8);
+    cx.strokeStyle = `rgba(118,138,208,${rAlpha})`; cx.lineWidth = 0.7; cx.stroke();
+  }
+
+  // treeline
+  drawTreeline(p3, waterY);
+
+  // fireflies
+  for (const ff of FFS) {
+    ff.x += ff.vx + Math.sin(t * 0.38 + ff.phase) * 0.14;
+    ff.y += ff.vy + Math.cos(t * 0.28 + ff.phase * 1.4) * 0.09;
+    if (ff.x < W * 0.015) ff.vx += 0.06;
+    if (ff.x > W * 0.42) ff.vx -= 0.06;
+    if (ff.y < H * 0.40) ff.vy += 0.05;
+    if (ff.y > waterY - 10) ff.vy -= 0.05;
+    ff.vx *= 0.98; ff.vy *= 0.98;
+    const glow = 0.05 + 0.88 * Math.max(0, Math.sin(t * ff.bsp * 80 + ff.phase));
+    if (glow > 0.06) {
+      const fg = cx.createRadialGradient(ff.x, ff.y, 0, ff.x, ff.y, ff.size * 5.5);
+      fg.addColorStop(0, `rgba(175,255,135,${glow * 0.88})`);
+      fg.addColorStop(0.4, `rgba(155,240,118,${glow * 0.28})`);
+      fg.addColorStop(1, 'rgba(0,0,0,0)');
+      cx.beginPath(); cx.arc(ff.x, ff.y, ff.size * 5.5, 0, Math.PI * 2);
+      cx.fillStyle = fg; cx.fill();
+      cx.beginPath(); cx.arc(ff.x, ff.y, ff.size * 0.65, 0, Math.PI * 2);
+      cx.fillStyle = `rgba(205,255,175,${glow})`; cx.fill();
+    }
+  }
+
+  requestAnimationFrame(draw);
+}
+
+function drawCloud(x, y, w, alpha) {
+  cx.save(); cx.globalAlpha = alpha; cx.fillStyle = '#bab4a0';
+  [{ox:0,oy:0,r:w*.17},{ox:w*.17,oy:-w*.05,r:w*.21},{ox:w*.36,oy:0,r:w*.18},{ox:w*.53,oy:-w*.03,r:w*.15},{ox:w*.67,oy:.01,r:w*.11}].forEach(b => {
+    cx.beginPath(); cx.arc(x+b.ox, y+b.oy, b.r, 0, Math.PI*2); cx.fill();
+  });
+  cx.restore();
+}
+
+function drawMtns(ox, peakY, lh, cTop, cBot, peaks, variation) {
+  const g = cx.createLinearGradient(0, peakY, 0, peakY + lh);
+  g.addColorStop(0, cTop); g.addColorStop(1, cBot);
+  const step = (W + 20) / (peaks - 1);
+  const pts = [];
+  for (let i = 0; i < peaks; i++) {
+    pts.push([
+      -10 + i * step + ox,
+      peakY + (i % 2 === 0 ? 0 : variation * 0.55) + Math.sin(i * 1.8 + ox * 0.01) * variation * 0.42
+    ]);
+  }
+  cx.beginPath(); cx.moveTo(pts[0][0], H); cx.lineTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    const mx = (pts[i-1][0] + pts[i][0]) / 2;
+    cx.quadraticCurveTo(pts[i-1][0], pts[i-1][1], mx, (pts[i-1][1]+pts[i][1])/2);
+  }
+  cx.lineTo(pts[pts.length-1][0], H); cx.closePath();
+  cx.fillStyle = g; cx.fill();
+}
+
+function drawTreeline(ox, waterY) {
+  cx.fillStyle = '#07091a';
+  for (let side = 0; side < 2; side++) {
+    const startX = side === 0 ? 0 : W * 0.68;
+    const count = 24;
+    for (let i = 0; i < count; i++) {
+      const x = ox + startX + i * (W * 0.017);
+      const h = 28 + (i % 3) * 15 + Math.sin(i * 2.1 + side) * 9;
+      const w = 9 + (i % 2) * 4;
+      cx.beginPath(); cx.moveTo(x, waterY); cx.lineTo(x + w/2, waterY - h); cx.lineTo(x + w, waterY); cx.closePath(); cx.fill();
+      cx.beginPath(); cx.moveTo(x + w*.1, waterY - h*.52); cx.lineTo(x + w/2, waterY - h*1.08); cx.lineTo(x + w*.9, waterY - h*.52); cx.closePath(); cx.fill();
+    }
+  }
+}
+
+resize(); buildFireflies(); requestAnimationFrame(draw);
+
+// ── BAR TOGGLE ────────────────────────────────────────────────────────
+
+let barVisible = true;
+function toggleBar() {
+  barVisible = !barVisible;
+  document.getElementById('bar').classList.toggle('hidden', !barVisible);
+  document.getElementById('bar-toggle').classList.toggle('bar-hidden', !barVisible);
+}
+
+// ── VOLUME ────────────────────────────────────────────────────────────
+
+const audioEl = document.getElementById('audio-player');
+let masterVol = 1.0;
+let volOpen = false;
+
+function toggleVol() {
+  volOpen = !volOpen;
+  document.getElementById('vol-popup').classList.toggle('open', volOpen);
+}
+
+function setVolume(val) {
+  masterVol = val / 100;
+  document.getElementById('vol-label').textContent = val;
+  audioEl.volume = masterVol;
+  // update nature nodes
+  Object.values(natureNodes).forEach(n => {
+    if (n && n.masterGain) n.masterGain.gain.value = masterVol;
+  });
+  // icon
+  const icon = val == 0 ? '○' : val < 40 ? '♩' : val < 75 ? '♪' : '♪';
+  document.getElementById('vol-btn').textContent = icon;
+}
+
+document.addEventListener('click', e => {
+  if (volOpen && !e.target.closest('#vol-wrap')) {
+    volOpen = false;
+    document.getElementById('vol-popup').classList.remove('open');
+  }
+});
+
+// ── STATIONS ─────────────────────────────────────────────────────────
+
+const STATIONS = [
+  { id:'groovesalad',   name:'groove salad',   desc:'ambient · downtempo',
+    urls:['https://ice1.somafm.com/groovesalad-128-mp3','https://ice2.somafm.com/groovesalad-128-mp3','https://ice4.somafm.com/groovesalad-128-mp3'] },
+  { id:'dronezone',     name:'drone zone',      desc:'deep space ambient',
+    urls:['https://ice1.somafm.com/dronezone-128-mp3','https://ice2.somafm.com/dronezone-128-mp3','https://ice4.somafm.com/dronezone-128-mp3'] },
+  { id:'lush',          name:'lush',            desc:'indie · dreamy vocals',
+    urls:['https://ice1.somafm.com/lush-128-mp3','https://ice2.somafm.com/lush-128-mp3','https://ice4.somafm.com/lush-128-mp3'] },
+  { id:'deepspaceone',  name:'deep space one',  desc:'space ambient',
+    urls:['https://ice1.somafm.com/deepspaceone-128-mp3','https://ice2.somafm.com/deepspaceone-128-mp3','https://ice4.somafm.com/deepspaceone-128-mp3'] },
+  { id:'sonicuniverse', name:'sonic universe',  desc:'nu jazz · soul',
+    urls:['https://ice1.somafm.com/sonicuniverse-128-mp3','https://ice2.somafm.com/sonicuniverse-128-mp3','https://ice4.somafm.com/sonicuniverse-128-mp3'] },
+];
+let stIdx = 0, isPlaying = false;
+
+function buildStationPicker() {
+  const picker = document.getElementById('station-picker');
+  STATIONS.forEach((s, i) => {
+    const row = document.createElement('div');
+    row.className = 'srow' + (i === 0 ? ' active' : '');
+    row.id = 'srow-' + s.id;
+    row.innerHTML = `<span class="srow-name">${s.name}</span><span class="srow-desc">${s.desc}</span>`;
+    row.onclick = () => selectStation(i);
+    picker.appendChild(row);
+  });
+}
+
+function tryPlayStation(urlList, idx) {
+  if (idx >= urlList.length) {
+    document.getElementById('station-name').textContent = 'unavailable';
+    return;
+  }
+  audioEl.src = urlList[idx];
+  audioEl.volume = masterVol;
+  audioEl.play().catch(() => tryPlayStation(urlList, idx + 1));
+}
+
+function selectStation(i) {
+  document.querySelectorAll('.srow').forEach(r => r.classList.remove('active'));
+  stIdx = i;
+  document.getElementById('srow-' + STATIONS[i].id).classList.add('active');
+  document.getElementById('station-name').textContent = STATIONS[i].name;
+  document.getElementById('station-picker').classList.remove('open');
+  if (isPlaying) tryPlayStation(STATIONS[i].urls, 0);
+}
+
+function toggleStationPicker() {
+  document.getElementById('station-picker').classList.toggle('open');
+}
+
+function togglePlay() {
+  isPlaying = !isPlaying;
+  const btn = document.getElementById('play-btn');
+  const wf  = document.getElementById('waveform');
+  if (isPlaying) {
+    tryPlayStation(STATIONS[stIdx].urls, 0);
+    wf.classList.remove('paused'); btn.textContent = '■';
+  } else {
+    audioEl.pause(); audioEl.src = '';
+    wf.classList.add('paused'); btn.textContent = '▶';
+  }
+}
+
+function prevStation() { stIdx = (stIdx - 1 + STATIONS.length) % STATIONS.length; selectStation(stIdx); }
+function nextStation() { stIdx = (stIdx + 1) % STATIONS.length; selectStation(stIdx); }
+
+document.addEventListener('click', e => {
+  const p = document.getElementById('station-picker');
+  if (p.classList.contains('open') && !p.contains(e.target) && !e.target.closest('#music-zone')) p.classList.remove('open');
+});
+
+// ── NATURE SOUNDS (Web Audio) ─────────────────────────────────────────
+
+let actx = null;
+const natureNodes = {};
+
+function getActx() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+
+function makeBrownNoise(ctx, seconds) {
+  const sr = ctx.sampleRate;
+  const len = sr * seconds;
+  const buf = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      last = (last + 0.02 * white) / 1.02;
+      d[i] = last * 3.5;
+    }
+  }
+  return buf;
+}
+
+function makeWhiteNoise(ctx, seconds) {
+  const sr = ctx.sampleRate;
+  const len = sr * seconds;
+  const buf = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  }
+  return buf;
+}
+
+// Gentle rain — soft, mid-frequency shower not a storm
+function makeRain(ctx) {
+  const masterGain = ctx.createGain();
+  masterGain.gain.value = masterVol;
+  masterGain.connect(ctx.destination);
+
+  // Layer 1: soft white noise lowpass — the main rain body
+  const src1 = ctx.createBufferSource();
+  src1.buffer = makeWhiteNoise(ctx, 4);
+  src1.loop = true;
+  const lp1 = ctx.createBiquadFilter(); lp1.type = 'lowpass'; lp1.frequency.value = 2200; lp1.Q.value = 0.5;
+  const lp2 = ctx.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 1400;
+  const hp1 = ctx.createBiquadFilter(); hp1.type = 'highpass'; hp1.frequency.value = 400;
+  const g1  = ctx.createGain(); g1.gain.value = 0.22;
+  src1.connect(hp1); hp1.connect(lp1); lp1.connect(lp2); lp2.connect(g1); g1.connect(masterGain);
+  src1.start();
+
+  // Layer 2: a subtle drip texture — bandpass around 1kHz
+  const src2 = ctx.createBufferSource();
+  src2.buffer = makeWhiteNoise(ctx, 3);
+  src2.loop = true;
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 2.5;
+  const g2 = ctx.createGain(); g2.gain.value = 0.06;
+  src2.connect(bp); bp.connect(g2); g2.connect(masterGain);
+  src2.start();
+
+  // Gentle slow tremolo for breathing feel
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.08;
+  const lfoGain = ctx.createGain(); lfoGain.gain.value = 0.04;
+  lfo.connect(lfoGain); lfoGain.connect(g1.gain);
+  lfo.start();
+
+  return { masterGain, stop() { try { src1.stop(); src2.stop(); lfo.stop(); } catch(e){} } };
+}
+
+// Forest — low wind + gentle high chirps
+function makeForest(ctx) {
+  const masterGain = ctx.createGain();
+  masterGain.gain.value = masterVol;
+  masterGain.connect(ctx.destination);
+
+  // Wind body
+  const src1 = ctx.createBufferSource();
+  src1.buffer = makeBrownNoise(ctx, 5);
+  src1.loop = true;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520;
+  const g1 = ctx.createGain(); g1.gain.value = 0.15;
+  src1.connect(lp); lp.connect(g1); g1.connect(masterGain);
+  src1.start();
+
+  // Wind swell LFO
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.06;
+  const lfoG = ctx.createGain(); lfoG.gain.value = 0.08;
+  lfo.connect(lfoG); lfoG.connect(g1.gain); lfo.start();
+
+  // Leaf rustle layer
+  const src2 = ctx.createBufferSource();
+  src2.buffer = makeWhiteNoise(ctx, 3);
+  src2.loop = true;
+  const bp2 = ctx.createBiquadFilter(); bp2.type = 'bandpass'; bp2.frequency.value = 3800; bp2.Q.value = 1.8;
+  const g2 = ctx.createGain(); g2.gain.value = 0.055;
+  src2.connect(bp2); bp2.connect(g2); g2.connect(masterGain);
+  src2.start();
+
+  // High bird-chirp layer — narrow bandpass + slow AM
+  const src3 = ctx.createBufferSource();
+  src3.buffer = makeWhiteNoise(ctx, 4);
+  src3.loop = true;
+  const bp3 = ctx.createBiquadFilter(); bp3.type = 'bandpass'; bp3.frequency.value = 4800; bp3.Q.value = 14;
+  const g3 = ctx.createGain(); g3.gain.value = 0;
+  src3.connect(bp3); bp3.connect(g3); g3.connect(masterGain);
+  src3.start();
+  // pulse g3 to simulate intermittent chirps
+  const lfo2 = ctx.createOscillator(); lfo2.frequency.value = 0.22;
+  const lfoG2 = ctx.createGain(); lfoG2.gain.value = 0.038;
+  lfo2.connect(lfoG2); lfoG2.connect(g3.gain); lfo2.start();
+
+  return { masterGain, stop() { try { src1.stop(); src2.stop(); src3.stop(); lfo.stop(); lfo2.stop(); } catch(e){} } };
+}
+
+// Fire crackling — layered synth crackle, always toggleable
+function makeFire(ctx) {
+  const masterGain = ctx.createGain();
+  masterGain.gain.value = masterVol;
+  masterGain.connect(ctx.destination);
+
+  const src = ctx.createBufferSource();
+  src.buffer = makeBrownNoise(ctx, 4);
+  src.loop = true;
+  const lp  = ctx.createBiquadFilter(); lp.type  = 'lowpass'; lp.frequency.value  = 700;
+  const lp2 = ctx.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 350;
+  const g   = ctx.createGain(); g.gain.value = 0.32;
+  src.connect(lp); lp.connect(lp2); lp2.connect(g); g.connect(masterGain);
+  src.start();
+
+  const lfo  = ctx.createOscillator(); lfo.frequency.value = 7.5; lfo.type = 'sawtooth';
+  const lfoG = ctx.createGain(); lfoG.gain.value = 0.09;
+  lfo.connect(lfoG); lfoG.connect(g.gain); lfo.start();
+
+  const src2 = ctx.createBufferSource();
+  src2.buffer = makeBrownNoise(ctx, 3);
+  src2.loop = true;
+  const bp  = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 1.2;
+  const g2  = ctx.createGain(); g2.gain.value = 0.14;
+  src2.connect(bp); bp.connect(g2); g2.connect(masterGain);
+  src2.start();
+
+  const lfo2  = ctx.createOscillator(); lfo2.frequency.value = 13; lfo2.type = 'sawtooth';
+  const lfoG2 = ctx.createGain(); lfoG2.gain.value = 0.07;
+  lfo2.connect(lfoG2); lfoG2.connect(g2.gain); lfo2.start();
+
+  return {
+    masterGain,
+    stop() {
+      try { src.stop();  } catch(e) {}
+      try { src2.stop(); } catch(e) {}
+      try { lfo.stop();  } catch(e) {}
+      try { lfo2.stop(); } catch(e) {}
+      try { masterGain.disconnect(); } catch(e) {}
+    }
+  };
+}
+
+// Ocean waves — slow LFO swell of brown noise
+function makeOcean(ctx) {
+  const masterGain = ctx.createGain();
+  masterGain.gain.value = masterVol;
+  masterGain.connect(ctx.destination);
+
+  // Deep wave body
+  const src1 = ctx.createBufferSource();
+  src1.buffer = makeBrownNoise(ctx, 6);
+  src1.loop = true;
+  const lp1 = ctx.createBiquadFilter(); lp1.type = 'lowpass'; lp1.frequency.value = 900;
+  const lp2 = ctx.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 500;
+  const g1 = ctx.createGain(); g1.gain.value = 0.28;
+  src1.connect(lp1); lp1.connect(lp2); lp2.connect(g1); g1.connect(masterGain);
+  src1.start();
+
+  // Slow wave swell — the push and pull
+  const lfo1 = ctx.createOscillator(); lfo1.frequency.value = 0.12; lfo1.type = 'sine';
+  const lfoG1 = ctx.createGain(); lfoG1.gain.value = 0.18;
+  lfo1.connect(lfoG1); lfoG1.connect(g1.gain); lfo1.start();
+
+  // Secondary wave (slightly offset phase for realism)
+  const src2 = ctx.createBufferSource();
+  src2.buffer = makeBrownNoise(ctx, 5);
+  src2.loop = true;
+  const lp3 = ctx.createBiquadFilter(); lp3.type = 'lowpass'; lp3.frequency.value = 700;
+  const g2 = ctx.createGain(); g2.gain.value = 0.14;
+  src2.connect(lp3); lp3.connect(g2); g2.connect(masterGain);
+  src2.start();
+
+  const lfo2 = ctx.createOscillator(); lfo2.frequency.value = 0.09;
+  const lfoG2 = ctx.createGain(); lfoG2.gain.value = 0.1;
+  lfo2.connect(lfoG2); lfoG2.connect(g2.gain); lfo2.start();
+
+  // Foam hiss — highpass white noise, very quiet
+  const src3 = ctx.createBufferSource();
+  src3.buffer = makeWhiteNoise(ctx, 3);
+  src3.loop = true;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2800;
+  const lp4 = ctx.createBiquadFilter(); lp4.type = 'lowpass'; lp4.frequency.value = 5500;
+  const g3 = ctx.createGain(); g3.gain.value = 0.04;
+  src3.connect(hp); hp.connect(lp4); lp4.connect(g3); g3.connect(masterGain);
+  src3.start();
+
+  const lfo3 = ctx.createOscillator(); lfo3.frequency.value = 0.14;
+  const lfoG3 = ctx.createGain(); lfoG3.gain.value = 0.03;
+  lfo3.connect(lfoG3); lfoG3.connect(g3.gain); lfo3.start();
+
+  return {
+    masterGain,
+    stop() { try { src1.stop(); src2.stop(); src3.stop(); lfo1.stop(); lfo2.stop(); lfo3.stop(); } catch(e){} }
+  };
+}
+
+function toggleNature(type) {
+  const btn = document.getElementById('btn-' + type);
+  if (natureNodes[type]) {
+    natureNodes[type].stop();
+    delete natureNodes[type];
+    btn.classList.remove('active');
+  } else {
+    const ctx = getActx();
+    const makers = { rain: makeRain, forest: makeForest, fire: makeFire, ocean: makeOcean };
+    natureNodes[type] = makers[type](ctx);
+    btn.classList.add('active');
+  }
+}
+
+// ── QUOTES ───────────────────────────────────────────────────────────
+
+const QUOTES = [
+  { text:"Look deep into nature, and then you will understand everything better.", attr:"— Albert Einstein" },
+  { text:"The sky is everywhere, it begins at your feet.", attr:"— Jandy Nelson" },
+  { text:"Adopt the pace of nature: her secret is patience.", attr:"— Ralph Waldo Emerson" },
+  { text:"In every walk with nature, one receives far more than he seeks.", attr:"— John Muir" },
+  { text:"The clearest way into the Universe is through a forest wilderness.", attr:"— John Muir" },
+  { text:"Not all those who wander are lost.", attr:"— J.R.R. Tolkien" },
+  { text:"There is something infinitely healing in the repeated refrains of nature.", attr:"— Rachel Carson" },
+  { text:"The cosmos is within us. We are made of star stuff.", attr:"— Carl Sagan" },
+  { text:"Live in the sunshine, swim the sea, drink the wild air.", attr:"— Ralph Waldo Emerson" },
+  { text:"Dwell on the beauty of life. Watch the stars, and see yourself running with them.", attr:"— Marcus Aurelius" },
+  { text:"The world is full of magic things, patiently waiting for our senses to grow sharper.", attr:"— W.B. Yeats" },
+  { text:"We are all just walking each other home.", attr:"— Ram Dass" },
+  { text:"The quieter you become, the more you can hear.", attr:"— Ram Dass" },
+  { text:"Climb the mountains and get their good tidings.", attr:"— John Muir" },
+  { text:"One touch of nature makes the whole world kin.", attr:"— William Shakespeare" },
+  { text:"I took a deep breath and listened to the old brag of my heart: I am, I am, I am.", attr:"— Sylvia Plath" },
+  { text:"Wherever you are is called Here, and you must treat it as a powerful stranger.", attr:"— David Wagoner" },
+  { text:"How wild it was, to let it be.", attr:"— Cheryl Strayed" },
+  { text:"Breathe. Let go. And remind yourself that this very moment is the only one you know you have for sure.", attr:"— Oprah Winfrey" },
+  { text:"Within you, there is a stillness and a sanctuary to which you can retreat at any time.", attr:"— Hermann Hesse" },
+  { text:"Rest is not idleness.", attr:"— John Lubbock" },
+  { text:"Nature does not hurry, yet everything is accomplished.", attr:"— Lao Tzu" },
+];
+
+let qIdx = Math.floor(Math.random() * QUOTES.length);
+
+function showQuote(animate) {
+  const qt = document.getElementById('quote-text');
+  const qa = document.getElementById('quote-attr');
+  if (animate) {
+    qt.classList.add('fade'); qa.classList.add('fade');
+    setTimeout(() => {
+      qt.textContent = QUOTES[qIdx].text;
+      qa.textContent = QUOTES[qIdx].attr;
+      qt.classList.remove('fade'); qa.classList.remove('fade');
+    }, 520);
+  } else {
+    qt.textContent = QUOTES[qIdx].text;
+    qa.textContent = QUOTES[qIdx].attr;
+  }
+}
+
+function nextQuote() {
+  qIdx = (qIdx + 1) % QUOTES.length;
+  showQuote(true);
+}
+
+setInterval(() => { qIdx = (qIdx + 1) % QUOTES.length; showQuote(true); }, 45000);
+
+// ── INIT ─────────────────────────────────────────────────────────────
+buildStationPicker();
+showQuote(false);
+</script>
+</body>
+</html>
